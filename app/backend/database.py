@@ -1,11 +1,12 @@
 import sqlite3
+import time
 from contextlib import contextmanager
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS documents(
  id INTEGER PRIMARY KEY, path TEXT UNIQUE COLLATE NOCASE, source TEXT, title TEXT,
  filename TEXT, content TEXT, hash TEXT, size INTEGER, mtime REAL, identity TEXT,
- status TEXT NOT NULL DEFAULT 'pending', favorite INTEGER NOT NULL DEFAULT 0,
+ status TEXT NOT NULL DEFAULT 'uncollected', favorite INTEGER NOT NULL DEFAULT 0,
  type_id INTEGER REFERENCES types(id) ON DELETE SET NULL, missing INTEGER DEFAULT 0,
  last_read REAL, progress REAL DEFAULT 0, read_seconds INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
@@ -35,8 +36,27 @@ class Database:
                         db.execute('INSERT INTO categories(name,position) VALUES(?,?)',(name,i))
                     db.executemany('INSERT INTO types(name) VALUES(?)', [(x,) for x in ['理论知识','学习笔记','技术文档','项目说明','实验记录','操作教程','其他']])
                     db.execute('INSERT INTO metadata VALUES("initialized","1")')
+            self.migrate_collection()
         except sqlite3.DatabaseError as e:
             raise RuntimeError(f'数据库无法读取，请保留 {path} 并恢复备份：{e}') from e
+
+    def migrate_collection(self):
+        """Normalize legacy states in place; a SQLite snapshot precedes any migration."""
+        with self.connect() as db:
+            version = db.execute('SELECT value FROM metadata WHERE key="collection_version"').fetchone()
+            legacy = db.execute("SELECT 1 FROM documents WHERE status IN ('pending','ignored') LIMIT 1").fetchone()
+            if version and version[0] == '2' and not legacy:
+                return
+            if db.execute('SELECT 1 FROM documents LIMIT 1').fetchone():
+                backups = self.path.parent / 'backups'
+                backups.mkdir(parents=True, exist_ok=True)
+                destination = sqlite3.connect(backups / f'before-collection-v2-{time.time_ns()}.db')
+                try:
+                    db.backup(destination)
+                finally:
+                    destination.close()
+            db.execute("UPDATE documents SET status='uncollected' WHERE status IN ('pending','ignored')")
+            db.execute('INSERT OR REPLACE INTO metadata VALUES("collection_version","2")')
 
     @contextmanager
     def connect(self):

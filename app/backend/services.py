@@ -56,6 +56,8 @@ class Library:
 
     def record(self, db, row):
         d = dict(row)
+        d['position'] = d.pop('progress')
+        d.pop('read_seconds', None)
         for kind, table, field in [('categories','document_categories','category_id'),('tags','document_tags','tag_id')]:
             d[kind] = [dict(r) for r in db.execute(f'SELECT t.id,t.name FROM {kind} t JOIN {table} j ON t.id=j.{field} WHERE j.document_id=?',(d['id'],))]
         d['type_name'] = (db.execute('SELECT name FROM types WHERE id=?',(d['type_id'],)).fetchone() or [''])[0]
@@ -143,7 +145,7 @@ class Library:
                         db.execute('UPDATE documents SET path=?,source=?,title=?,filename=?,content=?,hash=?,size=?,mtime=?,identity=?,missing=0 WHERE id=?',(*values,prior['id']))
                         doc_id=prior['id']
                     else:
-                        doc_id=db.execute('INSERT INTO documents(path,source,title,filename,content,hash,size,mtime,identity) VALUES(?,?,?,?,?,?,?,?,?)',values).lastrowid
+                        doc_id=db.execute("INSERT INTO documents(path,source,title,filename,content,hash,size,mtime,identity,status) VALUES(?,?,?,?,?,?,?,?,?,'uncollected')",values).lastrowid
                     self.db.index(db,doc_id)
                 for row in absent:
                     db.execute('UPDATE documents SET missing=1 WHERE id=?',(row['id'],))

@@ -31,7 +31,7 @@ type Props = {
   toggleFull: () => void;
   showNav: () => void;
   showList: () => void;
-  patch: (ids: number[], values: object) => void;
+  patch: (id: number, values: object) => void;
   metadata: () => void;
   edit: () => void;
   copy: () => void;
@@ -85,8 +85,9 @@ export function ReaderToolbar(p: Props) {
               <button
                 className={d.status === "included" ? "included" : ""}
                 onClick={() =>
-                  p.patch([d.id], {
-                    status: d.status === "included" ? "pending" : "included",
+                  p.patch(d.id, {
+                    status:
+                      d.status === "included" ? "uncollected" : "included",
                   })
                 }
               >
@@ -94,17 +95,8 @@ export function ReaderToolbar(p: Props) {
                 {d.status === "included" ? "取消收录" : "收录"}
               </button>
               <button
-                onClick={() =>
-                  p.patch([d.id], {
-                    status: d.status === "ignored" ? "pending" : "ignored",
-                  })
-                }
-              >
-                {d.status === "ignored" ? "恢复" : "忽略"}
-              </button>
-              <button
                 title="收藏"
-                onClick={() => p.patch([d.id], { favorite: !d.favorite })}
+                onClick={() => p.patch(d.id, { favorite: !d.favorite })}
               >
                 <Star size={15} fill={d.favorite ? "currentColor" : "none"} />
               </button>

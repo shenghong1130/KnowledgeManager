@@ -11,36 +11,23 @@ import {
   Moon,
   Folder,
   ChevronRight,
-  ChevronDown,
   Star,
-  Inbox,
-  Library,
   Files,
   Clock,
-  FileWarning,
-  Archive,
   PanelLeftClose,
-  PanelLeftOpen,
   PanelRightClose,
-  Maximize,
-  Minimize,
   Plus,
   Tags,
-  Code,
-  ExternalLink,
-  Copy,
-  Edit3,
   List,
   Table2,
   Check,
-  MoreHorizontal,
 } from "lucide-react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { api } from "./api";
-import { Markdown, slug } from "./Markdown";
+import { Markdown } from "./Markdown";
 import { Metadata, Modal, Settings, TaxonomyManager } from "./Dialogs";
-import { Doc, Item, Taxonomy, statuses } from "./types";
+import { Doc, Item, Taxonomy } from "./types";
 import "./styles.css";
 import "./reading.css";
 
@@ -191,13 +178,11 @@ function App() {
     [source, setSource] = useState(""),
     [category, setCategory] = useState(0),
     [tag, setTag] = useState(0),
-    [type, setType] = useState(0),
     [folder, setFolder] = useState(""),
     [sort, setSort] = useState("mtime"),
     [title, setTitle] = useState("所有文件"),
     [page, setPage] = useState(0);
-  const [selected, setSelected] = useState<number[]>([]),
-    [theme, setTheme] = useState(() => pref("theme", "light")),
+  const [theme, setTheme] = useState(() => pref("theme", "light")),
     [font, setFont] = useState(() => pref("font", 16)),
     [left, setLeft] = useState(() => pref("left", 238)),
     [middle, setMiddle] = useState(() => pref("middle", 390)),
@@ -207,7 +192,7 @@ function App() {
     [table, setTable] = useState(false),
     [toc, setToc] = useState(false);
   const [modal, setModal] = useState(""),
-    [metaDocs, setMetaDocs] = useState<Doc[]>([]),
+    [metadataDoc, setMetadataDoc] = useState<Doc | null>(null),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
     [context, setContext] = useState<{ x: number; y: number; doc: Doc } | null>(
@@ -216,13 +201,11 @@ function App() {
   const [editing, setEditing] = useState(false),
     [draft, setDraft] = useState(""),
     [saving, setSaving] = useState(false),
-    [progress, setProgress] = useState(0),
     [editBackups, setEditBackups] = useState<string[]>([]);
   const reader = useRef<HTMLDivElement>(null),
     current = useRef<Doc | null>(null),
-    progressRef = useRef(0),
+    positionRef = useRef(0),
     scrollSave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
-    opened = useRef(0),
     requestSeq = useRef(0);
   const dirty = editing && draft !== (doc?.content || "");
   const [autoHide, setAutoHide] = useState(() => pref("auto-hide", true));
@@ -238,7 +221,7 @@ function App() {
     activeHeading,
   } = useReadingChrome(reader, {
     enabled: autoHide,
-    blocked: editing || !!q || !!modal || metaDocs.length > 0 || menuOpen,
+    blocked: editing || !!q || !!modal || !!metadataDoc || menuOpen,
     documentId: doc?.id,
   });
   useEffect(() => {
@@ -364,14 +347,12 @@ function App() {
       source,
       category: String(category),
       tag: String(tag),
-      type_id: String(type),
       sort,
       folder,
       offset: String(page * 150),
       limit: "150",
     });
-    if (["pending", "included", "ignored", "knowledge"].includes(view))
-      p.set("status", view === "knowledge" ? "included" : view);
+    if (view === "included") p.set("status", "included");
     else if (view !== "all") p.set("view", view);
     const seq = ++requestSeq.current;
     const r = await api("/documents?" + p);
@@ -379,7 +360,7 @@ function App() {
       setDocs(r.items);
       setTotal(r.total);
     }
-  }, [search, source, category, tag, type, sort, folder, page, view]);
+  }, [search, source, category, tag, sort, folder, page, view]);
   useEffect(() => {
     loadMeta().catch((e) => message(String(e)));
   }, [loadMeta, message]);
@@ -407,31 +388,22 @@ function App() {
     if (current.current) {
       clearTimeout(scrollSave.current);
       await api("/reading/" + current.current.id, "PUT", {
-        progress: progressRef.current,
-        seconds: Math.min(
-          300,
-          Math.max(0, Math.round((Date.now() - opened.current) / 1000)),
-        ),
+        position: positionRef.current,
       });
-      opened.current = Date.now();
     }
   }
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (current.current && !document.hidden) flush().catch(() => {});
-    }, 30000);
     const leave = () => {
       if (current.current)
         fetch("/api/reading/" + current.current.id, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ progress: progressRef.current, seconds: 0 }),
+          body: JSON.stringify({ position: positionRef.current }),
           keepalive: true,
         });
     };
     window.addEventListener("pagehide", leave);
     return () => {
-      clearInterval(timer);
       window.removeEventListener("pagehide", leave);
     };
   }, []);
@@ -447,10 +419,11 @@ function App() {
       current.current = d;
       setDraft(d.content || "");
       setEditing(false);
-      progressRef.current = d.progress;
-      setProgress(d.progress);
-      opened.current = Date.now();
-      await api("/reading/" + id, "PUT", { progress: d.progress, seconds: 0 });
+      positionRef.current = d.position;
+      await api("/reading/" + id, "PUT", {
+        position: d.position,
+        opened: true,
+      });
       requestAnimationFrame(() => {
         const el = reader.current;
         if (!el || current.current?.id !== id) return;
@@ -463,7 +436,7 @@ function App() {
               ?.scrollIntoView();
           else
             el.scrollTop =
-              Math.max(0, el.scrollHeight - el.clientHeight) * d.progress;
+              Math.max(0, el.scrollHeight - el.clientHeight) * d.position;
         };
         const observer = new ResizeObserver(apply);
         const content = el.querySelector(".reader-content");
@@ -497,9 +470,9 @@ function App() {
       if (!editing) setDraft(d.content || "");
     }
   }
-  async function patch(ids: number[], values: object) {
+  async function patch(id: number, values: object) {
     try {
-      await api("/documents", "PATCH", { ids, ...values });
+      await api("/documents/" + id, "PATCH", values);
       await refresh();
     } catch (e) {
       message(String(e));
@@ -513,7 +486,7 @@ function App() {
     setTag(0);
     setFolder("");
     setPage(0);
-    setSelected([]);
+    if (v === "recent") setSort("read");
   }
   function resize(which: "left" | "middle", e: React.PointerEvent) {
     const start = e.clientX,
@@ -546,27 +519,22 @@ function App() {
       setBusy(false);
     }
   }
-  const updateProgress = () => {
+  const savePosition = () => {
     const el = reader.current;
     if (!el) return;
     const value =
       el.scrollHeight <= el.clientHeight
         ? 1
         : Math.min(1, el.scrollTop / (el.scrollHeight - el.clientHeight));
-    progressRef.current = value;
-    setProgress(value);
+    positionRef.current = value;
     clearTimeout(scrollSave.current);
     scrollSave.current = setTimeout(() => flush().catch(() => {}), 1000);
   };
   const navigation = [
-    ["knowledge", "全部知识", Library],
     ["all", "所有文件", Files],
-    ["pending", "待筛选", Inbox],
     ["included", "已收录", Check],
-    ["ignored", "已忽略", Archive],
     ["favorites", "我的收藏", Star],
     ["recent", "最近阅读", Clock],
-    ["missing", "文件丢失", FileWarning],
   ] as const;
   return (
     <div
@@ -644,7 +612,7 @@ function App() {
                   >
                     <Icon size={17} />
                     <span>{label}</span>
-                    {["all", "pending", "included", "ignored"].includes(v) && (
+                    {["all", "included"].includes(v) && (
                       <small>
                         {v === "all" ? stats.total || 0 : stats[v] || 0}
                       </small>
@@ -706,9 +674,6 @@ function App() {
                   <small className="muted">为知识添加一些标签</small>
                 )}
               </div>
-              <div className="local-note">
-                <span className="dot" /> 数据仅保存在本机
-              </div>
             </aside>
             <div className="resizer" onPointerDown={(e) => resize("left", e)} />
           </>
@@ -721,13 +686,24 @@ function App() {
             >
               <div className="list-heading">
                 <div>
-                  <p className="eyebrow">YOUR COLLECTION</p>
                   <h1>
                     {search ? "搜索结果" : title}
                     <small>{total}</small>
                   </h1>
                 </div>
                 <div className="inline">
+                  <select
+                    aria-label="文档排序"
+                    value={sort}
+                    onChange={(e) => {
+                      setSort(e.target.value);
+                      setPage(0);
+                    }}
+                  >
+                    <option value="mtime">最近修改</option>
+                    <option value="name">名称</option>
+                    <option value="read">最近访问</option>
+                  </select>
                   <button
                     title="列表视图"
                     className={!table ? "active" : ""}
@@ -750,149 +726,12 @@ function App() {
                   </button>
                 </div>
               </div>
-              <div className="filters">
-                <select
-                  aria-label="来源筛选"
-                  value={source}
-                  onChange={(e) => {
-                    setSource(e.target.value);
-                    setPage(0);
-                  }}
-                >
-                  <option value="">所有来源</option>
-                  {["Intern", "FYP", "program"].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="类型筛选"
-                  value={type}
-                  onChange={(e) => {
-                    setType(Number(e.target.value));
-                    setPage(0);
-                  }}
-                >
-                  <option value="0">所有类型</option>
-                  {tax.types.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="文档排序"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value)}
-                >
-                  <option value="mtime">最近修改</option>
-                  <option value="name">名称排序</option>
-                  <option value="read">最近阅读</option>
-                </select>
-              </div>
-              <div className="filters metadata-filters">
-                <select
-                  aria-label="分类筛选"
-                  value={category}
-                  onChange={(e) => {
-                    setCategory(Number(e.target.value));
-                    setPage(0);
-                  }}
-                >
-                  <option value="0">所有分类</option>
-                  {tax.categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="标签筛选"
-                  value={tag}
-                  onChange={(e) => {
-                    setTag(Number(e.target.value));
-                    setPage(0);
-                  }}
-                >
-                  <option value="0">所有标签</option>
-                  {tax.tags.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="状态筛选"
-                  value={
-                    ["pending", "included", "ignored"].includes(view)
-                      ? view
-                      : "all"
-                  }
-                  onChange={(e) => {
-                    setView(e.target.value);
-                    setPage(0);
-                  }}
-                >
-                  <option value="all">全部状态</option>
-                  {Object.entries(statuses).map(([v, label]) => (
-                    <option key={v} value={v}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="selection-bar">
-                <label>
-                  <input
-                    type="checkbox"
-                    aria-label="全选当前页"
-                    checked={
-                      !!docs.length &&
-                      docs.every((d) => selected.includes(d.id))
-                    }
-                    onChange={(e) =>
-                      setSelected(e.target.checked ? docs.map((d) => d.id) : [])
-                    }
-                  />
-                  {selected.length ? `已选 ${selected.length} 篇` : "选择文档"}
-                </label>
-                {selected.length > 0 ? (
-                  <>
-                    <button
-                      onClick={() => patch(selected, { status: "included" })}
-                    >
-                      收录
-                    </button>
-                    <button
-                      onClick={() => patch(selected, { status: "ignored" })}
-                    >
-                      忽略
-                    </button>
-                    <button
-                      title="批量分类与标签"
-                      onClick={() =>
-                        setMetaDocs(docs.filter((d) => selected.includes(d.id)))
-                      }
-                    >
-                      <Tags size={14} />
-                    </button>
-                  </>
-                ) : (
-                  <small>原文件索引</small>
-                )}
-              </div>
               <div className="document-scroll">
                 {table ? (
                   <table className="doc-table">
                     <thead>
                       <tr>
-                        {[
-                          "选择",
-                          "文档",
-                          "来源 / 类型",
-                          "分类 / 标签",
-                          "状态",
-                          "大小 / 修改时间",
-                        ].map((x) => (
+                        {["文档", "来源", "修改时间 / 大小", ""].map((x) => (
                           <th key={x}>{x}</th>
                         ))}
                       </tr>
@@ -910,44 +749,45 @@ function App() {
                           }}
                         >
                           <td>
-                            <input
-                              type="checkbox"
-                              checked={selected.includes(d.id)}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) =>
-                                setSelected(
-                                  e.target.checked
-                                    ? [...selected, d.id]
-                                    : selected.filter((id) => id !== d.id),
-                                )
-                              }
-                            />
-                          </td>
-                          <td>
-                            <b>{d.title}</b>
-                            <small>{d.filename}</small>
-                          </td>
-                          <td>
-                            {d.source}
-                            <small>{d.type_name || "未指定"}</small>
-                          </td>
-                          <td>
-                            {d.categories.map((x) => x.name).join("、")}
-                            <small>
-                              {d.tags.map((x) => "#" + x.name).join(" ")}
+                            <b>
+                              <Highlight text={d.title} q={search} />
+                            </b>
+                            <small title={d.path}>
+                              <Highlight text={d.filename} q={search} />
                             </small>
                           </td>
+                          <td>{d.source}</td>
                           <td>
-                            {statuses[d.status]} {d.favorite ? "★" : ""}
-                            {d.missing ? " · 丢失" : ""}
+                            {new Date(d.mtime * 1000).toLocaleDateString(
+                              "zh-CN",
+                            )}
+                            <small>{(d.size / 1024).toFixed(1)} KB</small>
                           </td>
                           <td>
-                            {(d.size / 1024).toFixed(1)} KB
-                            <small>
-                              {new Date(d.mtime * 1000).toLocaleDateString(
-                                "zh-CN",
+                            <div className="inline">
+                              {d.status === "included" && (
+                                <Check
+                                  size={14}
+                                  className="collection-check"
+                                  aria-label="已收录"
+                                />
                               )}
-                            </small>
+                              <button
+                                title="收藏文档"
+                                className={
+                                  "favorite " + (d.favorite ? "on" : "")
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  patch(d.id, { favorite: !d.favorite });
+                                }}
+                              >
+                                <Star
+                                  size={14}
+                                  fill={d.favorite ? "currentColor" : "none"}
+                                />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -973,29 +813,20 @@ function App() {
                       }}
                     >
                       <div className="card-top">
-                        <input
-                          aria-label={"选择 " + d.title}
-                          type="checkbox"
-                          checked={selected.includes(d.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            setSelected(
-                              e.target.checked
-                                ? [...selected, d.id]
-                                : selected.filter((id) => id !== d.id),
-                            )
-                          }
-                        />
                         <span className="source-badge">{d.source}</span>
-                        <span className={"status " + d.status}>
-                          {statuses[d.status]}
-                        </span>
+                        {d.status === "included" && (
+                          <Check
+                            size={14}
+                            className="collection-check"
+                            aria-label="已收录"
+                          />
+                        )}
                         <button
                           className={"favorite " + (d.favorite ? "on" : "")}
                           title="收藏文档"
                           onClick={(e) => {
                             e.stopPropagation();
-                            patch([d.id], { favorite: !d.favorite });
+                            patch(d.id, { favorite: !d.favorite });
                           }}
                         >
                           <Star
@@ -1010,42 +841,11 @@ function App() {
                       <p className="filename" title={d.path}>
                         <Highlight text={d.filename} q={search} />
                       </p>
-                      {search && (
-                        <p className="snippet">
-                          <Highlight text={d.snippet || ""} q={search} />
-                        </p>
-                      )}
-                      <div className="card-tags">
-                        {d.type_name && (
-                          <span>
-                            <Highlight text={d.type_name} q={search} />
-                          </span>
-                        )}
-                        {d.categories.slice(0, 2).map((t) => (
-                          <span key={t.id}>
-                            <Highlight text={t.name} q={search} />
-                          </span>
-                        ))}
-                        {d.tags.map((t) => (
-                          <small key={t.id}>
-                            #<Highlight text={t.name} q={search} />
-                          </small>
-                        ))}
-                      </div>
                       <div className="card-bottom">
                         <span>
                           {new Date(d.mtime * 1000).toLocaleDateString("zh-CN")}{" "}
                           · {(d.size / 1024).toFixed(1)} KB
                         </span>
-                        {d.missing ? (
-                          <span className="error">原文件丢失</span>
-                        ) : (
-                          <span>
-                            {d.progress > 0
-                              ? `已读 ${Math.round(d.progress * 100)}%`
-                              : "尚未阅读"}
-                          </span>
-                        )}
                       </div>
                     </article>
                   ))
@@ -1054,11 +854,10 @@ function App() {
                   <div className="empty">
                     <Search size={32} />
                     <h3>这里还没有文档</h3>
-                    <p>调整筛选条件，或扫描来源目录。</p>
+                    <p>通过导航或搜索查找文档，也可以重新扫描。</p>
                     <button
                       onClick={() => {
                         setQ("");
-                        setType(0);
                         nav("all", "所有文件");
                       }}
                     >
@@ -1104,7 +903,7 @@ function App() {
             showNav={() => setShowLeft(true)}
             showList={() => setShowMiddle(true)}
             patch={patch}
-            metadata={() => doc && setMetaDocs([doc])}
+            metadata={() => doc && setMetadataDoc(doc)}
             edit={() => {
               if (!doc || (dirty && !confirm("放弃未保存修改？"))) return;
               setEditing(!editing);
@@ -1135,39 +934,7 @@ function App() {
               {!!doc.missing && (
                 <div className="missing-banner">
                   原文件丢失，正在显示上次索引内容。
-                  <button
-                    onClick={async () => {
-                      const path = prompt(
-                        "输入新的原文件路径（必须在三个来源中）",
-                      );
-                      if (path)
-                        try {
-                          try {
-                            await api(
-                              "/documents/" + doc.id + "/relink",
-                              "POST",
-                              { path },
-                            );
-                          } catch (e) {
-                            if (
-                              String(e).includes("已有索引") &&
-                              confirm(String(e))
-                            )
-                              await api(
-                                "/documents/" + doc.id + "/relink",
-                                "POST",
-                                { path, confirm: true },
-                              );
-                            else throw e;
-                          }
-                          await refresh();
-                        } catch (e) {
-                          message(String(e));
-                        }
-                    }}
-                  >
-                    手动重新关联
-                  </button>
+                  <button onClick={() => setModal("settings")}>前往设置</button>
                 </div>
               )}
               {editing && (
@@ -1217,7 +984,7 @@ function App() {
                   ref={reader}
                   data-testid="reader-scroll"
                   className="reader-scroll"
-                  onScroll={updateProgress}
+                  onScroll={savePosition}
                   style={{ fontSize: font }}
                 >
                   <div
@@ -1232,19 +999,6 @@ function App() {
                           "根目录"}
                       </div>
                       <h1>{doc.title}</h1>
-                      <div className="document-meta">
-                        <span className={"status " + doc.status}>
-                          {statuses[doc.status]}
-                        </span>
-                        <span>{doc.type_name || "未指定类型"}</span>
-                        <span>
-                          {new Date(doc.mtime * 1000).toLocaleDateString(
-                            "zh-CN",
-                          )}{" "}
-                          更新
-                        </span>
-                        <span>{(doc.size / 1024).toFixed(1)} KB</span>
-                      </div>
                       <div className="reader-tags">
                         {doc.categories.map((c) => (
                           <span key={c.id}>
@@ -1266,7 +1020,6 @@ function App() {
                         theme={theme}
                       />
                     </article>
-                    <div className="end-note">— 已到达文档末尾 —</div>
                   </div>
                 </div>
                 {toc && (
@@ -1292,93 +1045,22 @@ function App() {
                   </aside>
                 )}
               </div>
-              <div className="reading-footer">
-                <span>{doc.filename}</span>
-                <span>
-                  {Math.round(progress * 100)}%{" "}
-                  <span className="progress-track">
-                    <span style={{ width: `${progress * 100}%` }} />
-                  </span>
-                </span>
-              </div>
             </>
           ) : (
             <div className="welcome">
               <div className="welcome-icon">
                 <BookOpen size={44} />
               </div>
-              <p className="eyebrow">A PLACE FOR YOUR KNOWLEDGE</p>
-              <h1>把零散的笔记，连成知识。</h1>
-              <p>
-                从左侧选择一篇文档，开始阅读与整理。
-                <br />
-                原文件留在原处，你的知识在这里汇集。
-              </p>
-              <div className="welcome-stats">
-                <div>
-                  <b>{stats.total || 0}</b>
-                  <span>已发现文档</span>
-                </div>
-                <div>
-                  <b>{stats.included || 0}</b>
-                  <span>已收录知识</span>
-                </div>
-                <div>
-                  <b>3</b>
-                  <span>本地来源</span>
-                </div>
-              </div>
-              <button
-                className="primary"
-                onClick={() => {
-                  nav("pending", "待筛选");
-                  if (docs.length) open(docs[0].id);
-                }}
-              >
-                开始整理 <ChevronRight size={16} />
-              </button>
+              <h1>选择一篇文档，开始阅读。</h1>
+              <p>笔记留在原处，有价值的知识随时收录。</p>
             </div>
           )}
         </section>
       </main>
-      <footer className="statusbar">
-        <span>
-          <span className="dot" /> 本地知识库
-        </span>
-        <span>总计 {stats.total || 0}</span>
-        <span>已收录 {stats.included || 0}</span>
-        <span>待筛选 {stats.pending || 0}</span>
-        <span>已忽略 {stats.ignored || 0}</span>
-        <div className="spacer" />
-        <span>{stats.watch_running ? "自动监听已启用" : "自动监听未运行"}</span>
-        <span>
-          最近扫描{" "}
-          {stats.last_scan
-            ? new Date(stats.last_scan * 1000).toLocaleTimeString("zh-CN")
-            : "—"}
-        </span>
-        <button title="分类与标签管理" onClick={() => setModal("taxonomy")}>
-          <Tags size={13} />
-        </button>
-      </footer>
       {notice && (
         <div role="status" className="toast" onClick={() => setNotice("")}>
           {notice}
         </div>
-      )}
-      {(stats.errors?.length > 0 || stats.watch_errors?.length > 0) && (
-        <button
-          className="scan-warning"
-          onClick={() =>
-            message(
-              [...(stats.errors || []), ...(stats.watch_errors || [])].join(
-                "\n",
-              ),
-            )
-          }
-        >
-          扫描 / 监听提示
-        </button>
       )}
       {context && (
         <div
@@ -1390,13 +1072,21 @@ function App() {
         >
           {[
             ["打开阅读", () => open(context.doc.id)],
-            ["收录", () => patch([context.doc.id], { status: "included" })],
-            ["忽略", () => patch([context.doc.id], { status: "ignored" })],
             [
-              "恢复待筛选",
-              () => patch([context.doc.id], { status: "pending" }),
+              context.doc.status === "included" ? "取消收录" : "收录",
+              () =>
+                patch(context.doc.id, {
+                  status:
+                    context.doc.status === "included"
+                      ? "uncollected"
+                      : "included",
+                }),
             ],
-            ["分类与标签", () => setMetaDocs([context.doc])],
+            [
+              context.doc.favorite ? "取消收藏" : "收藏",
+              () => patch(context.doc.id, { favorite: !context.doc.favorite }),
+            ],
+            ["分类与标签", () => setMetadataDoc(context.doc)],
             [
               "复制路径",
               () =>
@@ -1417,11 +1107,11 @@ function App() {
           ))}
         </div>
       )}
-      {metaDocs.length > 0 && (
+      {metadataDoc && (
         <Metadata
-          docs={metaDocs}
+          doc={metadataDoc}
           tax={tax}
-          onClose={() => setMetaDocs([])}
+          onClose={() => setMetadataDoc(null)}
           onDone={refresh}
         />
       )}

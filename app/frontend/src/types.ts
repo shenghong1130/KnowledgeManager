@@ -16,7 +16,7 @@ export type Doc = {
   hash: string;
   size: number;
   mtime: number;
-  status: string;
+  status: "uncollected" | "included";
   favorite: boolean;
   missing: boolean;
   type_id: number | null;
@@ -24,13 +24,6 @@ export type Doc = {
   categories: Item[];
   tags: Item[];
   last_read: number | null;
-  progress: number;
-  read_seconds: number;
-  snippet?: string;
+  position: number;
 };
 export type Taxonomy = { categories: Item[]; tags: Item[]; types: Item[] };
-export const statuses: Record<string, string> = {
-  pending: "待筛选",
-  included: "已收录",
-  ignored: "已忽略",
-};

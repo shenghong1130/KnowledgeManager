@@ -43,21 +43,24 @@ def test_scope_and_chinese_search(system):
     assert len(c.get('/api/tree').json())==3
 
 
-def test_management_taxonomy_batch_restart(system):
+def test_individual_collection_taxonomy_restart(system):
     c,root,app,config,data=system
     ids=[d['id'] for d in c.get('/api/documents').json()['items']]
     parent=c.post('/api/taxonomy/categories',json={'name':'父分类'}).json()['id']
     child=c.post('/api/taxonomy/categories',json={'name':'子分类','parent_id':parent}).json()['id']
     tag=c.post('/api/taxonomy/tags',json={'name':'测试标签'}).json()['id']
     other=c.post('/api/taxonomy/tags',json={'name':'目标标签'}).json()['id']
-    assert c.patch('/api/documents',json={'ids':ids,'status':'included','favorite':True,'category_ids':[child],'tag_ids':[tag]}).status_code==200
+    for doc_id in ids:
+        assert c.patch(f'/api/documents/{doc_id}',json={'status':'included','favorite':True,'category_ids':[child],'tag_ids':[tag]}).status_code==200
     assert c.get('/api/documents',params={'category':parent}).json()['total']==3
     assert c.get('/api/documents',params={'q':'测试标签'}).json()['total']==3
     assert c.post('/api/tags/merge',json={'source_id':tag,'target_id':other}).status_code==200
     assert c.get('/api/documents',params={'tag':other}).json()['total']==3
     assert c.put(f'/api/taxonomy/categories/{parent}',json={'name':'父分类','parent_id':child}).status_code==422
-    c.patch('/api/documents',json={'ids':ids,'status':'ignored'})
-    c.patch('/api/documents',json={'ids':ids,'status':'pending'})
+    for doc_id in ids:
+        assert c.patch(f'/api/documents/{doc_id}',json={'status':'uncollected'}).status_code==200
+    assert c.patch('/api/documents',json={'ids':ids,'status':'included'}).status_code==405
+    assert c.patch(f'/api/documents/{ids[0]}',json={'status':'ignored'}).status_code==422
     c.post('/api/scan')
     assert c.get('/api/documents/'+str(ids[0])).json()['favorite']==1
     second=create_app(config,data,watch=False)
@@ -70,7 +73,7 @@ def test_management_taxonomy_batch_restart(system):
 def test_moves_deletion_recovery_and_no_duplicate(system):
     c,root,app,*_=system
     id_=get_id(c)
-    c.patch('/api/documents',json={'ids':[id_],'status':'included','favorite':True})
+    c.patch(f'/api/documents/{id_}',json={'status':'included','favorite':True})
     src=root/'Intern'/'中文目录'/'学习 笔记.md'
     dest=root/'program'/'移动.md'
     src.rename(dest)
@@ -84,6 +87,7 @@ def test_moves_deletion_recovery_and_no_duplicate(system):
     assert c.get('/api/stats').json()['total']==3
     new=root/'FYP'/'新增.md';new.write_text('# 新文档\n内容',encoding='utf-8');c.post('/api/scan')
     assert c.get('/api/stats').json()['total']==4
+    assert c.get('/api/documents?q=新文档').json()['items'][0]['status']=='uncollected'
 
 
 def test_edit_conflict_backup_and_reading(system):
@@ -99,8 +103,11 @@ def test_edit_conflict_backup_and_reading(system):
     c.post('/api/scan');d=c.get(f'/api/documents/{id_}').json()
     assert c.post(f'/api/documents/{id_}/restore',json={'name':names[0],'expected_hash':d['hash'],'confirm':True}).status_code==200
     assert '中文知识' in p.read_text(encoding='utf-8')
-    c.put(f'/api/reading/{id_}',json={'progress':.65,'seconds':25})
-    d=c.get(f'/api/documents/{id_}').json();assert d['progress']==.65 and d['read_seconds']==25
+    c.put(f'/api/reading/{id_}',json={'position':.65,'opened':True})
+    d=c.get(f'/api/documents/{id_}').json();assert d['position']==.65 and d['last_read'] is not None and 'read_seconds' not in d and 'progress' not in d
+    opened=d['last_read']
+    c.put(f'/api/reading/{id_}',json={'position':.75})
+    assert c.get(f'/api/documents/{id_}').json()['last_read']==opened
     assert c.get('/api/documents?view=recent').json()['total']==1
     c.delete('/api/reading');assert c.get('/api/documents?view=recent').json()['total']==0
 
@@ -122,14 +129,14 @@ def test_assets_links_and_traversal(system):
 
 def test_database_backup_export_import(system):
     c,root,app,*_=system
-    id_=get_id(c);c.patch('/api/documents',json={'ids':[id_],'status':'included'})
+    id_=get_id(c);c.patch(f'/api/documents/{id_}',json={'status':'included'})
     name=c.post('/api/backups').json()['name']
     exported=c.get('/api/management/export').json()
-    c.patch('/api/documents',json={'ids':[id_],'status':'ignored'})
+    c.patch(f'/api/documents/{id_}',json={'status':'uncollected'})
     assert c.post('/api/backups/restore',json={'name':name}).status_code==422
     assert c.post('/api/backups/restore',json={'name':name,'confirm':True}).status_code==200
     assert c.get(f'/api/documents/{id_}').json()['status']=='included'
-    c.patch('/api/documents',json={'ids':[id_],'status':'pending'})
+    c.patch(f'/api/documents/{id_}',json={'status':'uncollected'})
     assert c.post('/api/management/import',json={'data':exported,'confirm':True}).status_code==200
     assert c.get(f'/api/documents/{id_}').json()['status']=='included'
     assert c.post('/api/search/rebuild').status_code==200
@@ -157,7 +164,7 @@ def test_live_watcher(system):
     try:
         p=root/'Intern'/'监听测试.md';p.write_text('# Watchdog\n第一版',encoding='utf-8')
         eventually(lambda:c.get('/api/documents?q=Watchdog').json()['total']==1)
-        id_=get_id(c,'Watchdog');c.patch('/api/documents',json={'ids':[id_],'status':'included'})
+        id_=get_id(c,'Watchdog');c.patch(f'/api/documents/{id_}',json={'status':'included'})
         p.write_text('# Watchdog\n第二版内容',encoding='utf-8')
         eventually(lambda:c.get('/api/documents?q=第二版').json()['total']==1)
         moved=root/'FYP'/'重命名.md';p.rename(moved)
@@ -202,7 +209,7 @@ def test_missing_local_config_uses_public_template(tmp_path):
 def test_manual_relink_duplicate_requires_confirmation(system):
     c,root,app,*_=system
     id_=get_id(c)
-    c.patch('/api/documents',json={'ids':[id_],'status':'included','favorite':True})
+    c.patch(f'/api/documents/{id_}',json={'status':'included','favorite':True})
     (root/'Intern'/'中文目录'/'学习 笔记.md').unlink()
     c.post('/api/scan')
     new=root/'FYP'/'不同内容.md';new.write_text('# 完全不同的内容',encoding='utf-8');c.post('/api/scan')
@@ -222,3 +229,65 @@ def test_import_hierarchy_duplicate_names_and_cycle(system):
     assert len(same)==2 and same[0]['parent_id']!=same[1]['parent_id']
     export['categories']=[{'id':90,'name':'A','parent_id':91},{'id':91,'name':'B','parent_id':90}]
     assert c.post('/api/management/import',json={'data':export,'confirm':True}).status_code==422
+
+
+def test_legacy_collection_migration_is_backed_up_lossless_and_repeatable(system, tmp_path):
+    from app.backend.database import Database, SCHEMA
+    c, root, app, config, _ = system
+    folder = tmp_path/'legacy'; folder.mkdir()
+    path = folder/'knowledge.db'
+    original = sqlite3.connect(path)
+    original.executescript(SCHEMA.replace("DEFAULT 'uncollected'", "DEFAULT 'pending'"))
+    original.execute('INSERT INTO metadata VALUES("initialized","1")')
+    original.execute('INSERT INTO categories VALUES(21,"parent",NULL,0)')
+    original.execute('INSERT INTO categories VALUES(22,"child",21,1)')
+    original.execute('INSERT INTO tags VALUES(31,"tag")')
+    for id_, status in [(101,'pending'), (102,'ignored'), (103,'included')]:
+        original.execute('INSERT INTO documents(id,path,title,filename,content,source,status,favorite,last_read,progress,read_seconds) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                         (id_,f'Intern/legacy-{id_}.md','legacy title','legacy.md','searchable content','Intern',status,1,12345,.65,80))
+        original.execute('INSERT INTO document_categories VALUES(?,22)',(id_,))
+        original.execute('INSERT INTO document_tags VALUES(?,31)',(id_,))
+        Database.index(original,id_)
+    original.commit(); original.close()
+    def snapshot(file):
+        with sqlite3.connect(file) as db:
+            return {table:db.execute('SELECT * FROM '+table+' ORDER BY 1').fetchall() for table in
+                    ('documents','categories','tags','types','document_categories','document_tags','search_index')}
+    before = snapshot(path)
+    database = Database(path)
+    backups = list((folder/'backups').glob('before-collection-v2-*.db'))
+    assert len(backups)==1 and snapshot(backups[0])==before
+    after = snapshot(path)
+    for table in before:
+        if table!='documents': assert after[table]==before[table]
+    with database.connect() as db:
+        assert db.execute('PRAGMA quick_check').fetchone()[0]=='ok'
+        assert dict(db.execute('SELECT id,status FROM documents'))=={101:'uncollected',102:'uncollected',103:'included'}
+        for row, old in zip(db.execute('SELECT * FROM documents ORDER BY id'), before['documents']):
+            assert tuple(row)[:10]==old[:10] and tuple(row)[11:]==old[11:]
+        assert len(db.execute("SELECT rowid FROM search_index WHERE search_index MATCH 'searchable'").fetchall())==3
+    Database(path)
+    assert len(list((folder/'backups').glob('before-collection-v2-*.db')))==1
+    # Scanner supplies the new state explicitly even when an old table's DEFAULT remains pending.
+    with TestClient(create_app(config,folder,watch=False)) as client:
+        scanned=client.get('/api/documents?q=中文知识').json()['items'][0]
+        assert scanned['status']=='uncollected'
+        assert client.get('/api/documents/103').json()['status']=='included'
+
+
+def test_restore_and_import_legacy_states_remain_compatible(system):
+    c,root,app,config,data=system
+    id_=get_id(c)
+    c.patch(f'/api/documents/{id_}',json={'status':'included','favorite':True})
+    name=c.post('/api/backups').json()['name']
+    with sqlite3.connect(data/'backups'/name) as old:
+        old.execute("UPDATE documents SET status='ignored' WHERE id=?",(id_,))
+        old.execute('DELETE FROM metadata WHERE key="collection_version"')
+    assert c.post('/api/backups/restore',json={'name':name,'confirm':True}).status_code==200
+    doc=c.get(f'/api/documents/{id_}').json()
+    assert doc['status']=='uncollected' and doc['favorite']==1
+    exported=c.get('/api/management/export').json()
+    for doc in exported['documents']: doc['status']='pending'
+    assert c.post('/api/management/import',json={'data':exported,'confirm':True}).status_code==200
+    assert all(doc['status']=='uncollected' for doc in c.get('/api/documents').json()['items'])
+    assert c.get('/api/documents?q=中文知识').json()['total']==1

@@ -37,38 +37,28 @@ export function Modal({
   );
 }
 export function Metadata({
-  docs,
+  doc,
   tax,
   onClose,
   onDone,
 }: {
-  docs: Doc[];
+  doc: Doc;
   tax: Taxonomy;
   onClose: () => void;
   onDone: () => void;
 }) {
-  const single = docs.length === 1;
-  const [cats, setCats] = useState<number[]>(
-    single ? docs[0].categories.map((x) => x.id) : [],
-  );
-  const [tags, setTags] = useState<number[]>(
-    single ? docs[0].tags.map((x) => x.id) : [],
-  );
-  const [type, setType] = useState(
-    single ? String(docs[0].type_id || "") : "keep",
-  );
-  const [applyCats, setApplyCats] = useState(single);
-  const [applyTags, setApplyTags] = useState(single);
+  const [cats, setCats] = useState<number[]>(doc.categories.map((x) => x.id));
+  const [tags, setTags] = useState<number[]>(doc.tags.map((x) => x.id));
+  const [type, setType] = useState(String(doc.type_id || ""));
   const [error, setError] = useState("");
   const toggle = (id: number, arr: number[], set: (x: number[]) => void) =>
     set(arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
   return (
-    <Modal title={`管理分类与标签 · ${docs.length} 篇文档`} onClose={onClose}>
+    <Modal title="管理分类与标签" onClose={onClose}>
       <p className="muted">虚拟分类和标签保存在数据库中。</p>
       <label>
         文档类型
         <select value={type} onChange={(e) => setType(e.target.value)}>
-          {!single && <option value="keep">保持原类型</option>}
           <option value="">未指定</option>
           {tax.types.map((x) => (
             <option key={x.id} value={x.id}>
@@ -77,14 +67,7 @@ export function Metadata({
           ))}
         </select>
       </label>
-      <h3>
-        <input
-          type="checkbox"
-          checked={applyCats}
-          onChange={(e) => setApplyCats(e.target.checked)}
-        />{" "}
-        设置知识分类
-      </h3>
+      <h3>知识分类</h3>
       <div className="checks">
         {tax.categories.map((x) => (
           <label key={x.id}>
@@ -97,14 +80,7 @@ export function Metadata({
           </label>
         ))}
       </div>
-      <h3>
-        <input
-          type="checkbox"
-          checked={applyTags}
-          onChange={(e) => setApplyTags(e.target.checked)}
-        />{" "}
-        设置标签
-      </h3>
+      <h3>标签</h3>
       <div className="checks">
         {tax.tags.map((x) => (
           <label key={x.id}>
@@ -120,11 +96,6 @@ export function Metadata({
           <span className="muted">先在「分类与标签」中创建标签。</span>
         )}
       </div>
-      {!single && (
-        <p className="muted">
-          勾选的字段将替换这些文档的现有关联；未勾选的字段保持原值。
-        </p>
-      )}
       {error && <p className="error">{error}</p>}
       <footer>
         <button onClick={onClose}>取消</button>
@@ -132,15 +103,10 @@ export function Metadata({
           className="primary"
           onClick={async () => {
             try {
-              await api("/documents", "PATCH", {
-                ids: docs.map((d) => d.id),
-                ...(applyCats ? { category_ids: cats } : {}),
-                ...(applyTags ? { tag_ids: tags } : {}),
-                ...(type === "keep"
-                  ? {}
-                  : type
-                    ? { type_id: Number(type) }
-                    : { clear_type: true }),
+              await api("/documents/" + doc.id, "PATCH", {
+                category_ids: cats,
+                tag_ids: tags,
+                ...(type ? { type_id: Number(type) } : { clear_type: true }),
               });
               onDone();
               onClose();
@@ -358,9 +324,27 @@ export function Settings({
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [runtime, setRuntime] = useState<any>({});
+  const [missing, setMissing] = useState<Doc[]>([]);
+  async function loadRuntime() {
+    const [stats, lost] = await Promise.all([
+      api("/stats"),
+      api("/documents?view=missing&limit=1000"),
+    ]);
+    setRuntime(stats);
+    setMissing(lost.items);
+  }
   useEffect(() => {
-    api("/settings").then(setConfig);
-    api("/backups").then(setBackups);
+    Promise.all([
+      api("/settings").then(setConfig),
+      api("/backups").then(setBackups),
+      loadRuntime(),
+    ]).catch((e) => setMessage(String(e)));
+    const timer = setInterval(
+      () => loadRuntime().catch((e) => setMessage(String(e))),
+      5000,
+    );
+    return () => clearInterval(timer);
   }, []);
   async function run(fn: () => Promise<any>) {
     setBusy(true);
@@ -369,6 +353,7 @@ export function Settings({
       setMessage(r?.errors?.length ? r.errors.join("\n") : "操作完成");
       onDone();
       setBackups(await api("/backups"));
+      await loadRuntime();
     } catch (e) {
       setMessage(String(e));
     } finally {
@@ -378,7 +363,7 @@ export function Settings({
   if (!config)
     return (
       <Modal title="系统设置" onClose={onClose}>
-        正在加载…
+        {message ? <p className="error">{message}</p> : "正在加载…"}
       </Modal>
     );
   return (
@@ -386,6 +371,28 @@ export function Settings({
       <div className="settings-grid">
         <section>
           <h3>扫描与监听</h3>
+          <div className="runtime-info">
+            <p>自动监听：{runtime.watch_running ? "运行中" : "未运行"}</p>
+            <p>
+              最近扫描：
+              {runtime.last_scan
+                ? new Date(runtime.last_scan * 1000).toLocaleString("zh-CN")
+                : "尚未扫描"}
+            </p>
+            <p>
+              来源文档：
+              {Object.entries(runtime.sources || {})
+                .map(([name, count]) => `${name} ${count}`)
+                .join(" · ")}
+            </p>
+            {[...(runtime.errors || []), ...(runtime.watch_errors || [])].map(
+              (error: string, i: number) => (
+                <p className="error" key={i}>
+                  {error}
+                </p>
+              ),
+            )}
+          </div>
           <p className="muted">根目录：{config.root_dir}</p>
           {Object.entries(config.scan.sources).map(([name, folder]) => (
             <label className="source-setting" key={name}>
@@ -475,6 +482,51 @@ export function Settings({
               重建搜索索引
             </button>
           </div>
+          <h3>文件丢失 · {runtime.missing || 0}</h3>
+          <p className="muted">
+            保留索引与管理信息；重新关联只更新路径，不修改原文件。
+          </p>
+          {!missing.length && <p className="muted">没有丢失的文件。</p>}
+          {missing.map((doc) => (
+            <div className="missing-file" key={doc.id}>
+              <strong>{doc.title}</strong>
+              <small>{doc.path}</small>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  const path = prompt(
+                    "输入新的原文件路径（必须在三个扫描来源内）",
+                    doc.path,
+                  );
+                  if (path)
+                    run(async () => {
+                      try {
+                        await api(`/documents/${doc.id}/relink`, "POST", {
+                          path,
+                        });
+                      } catch (e) {
+                        if (
+                          String(e).includes("已有索引") &&
+                          confirm(String(e))
+                        )
+                          await api(`/documents/${doc.id}/relink`, "POST", {
+                            path,
+                            confirm: true,
+                          });
+                        else throw e;
+                      }
+                    });
+                }}
+              >
+                手动重新关联
+              </button>
+            </div>
+          ))}
+          {runtime.missing > missing.length && (
+            <p className="muted">
+              当前显示前 {missing.length} 项，处理后刷新其余文件。
+            </p>
+          )}
         </section>
         <section>
           <h3>阅读与外观</h3>
@@ -589,7 +641,7 @@ export function Settings({
           <h3>阅读历史</h3>
           <button
             onClick={() => {
-              if (confirm("确认清除全部阅读历史和阅读进度？"))
+              if (confirm("确认清除最近访问记录和保存的阅读位置？"))
                 run(() => api("/reading", "DELETE"));
             }}
           >

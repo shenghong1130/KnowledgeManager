@@ -125,14 +125,6 @@ small,
   align-items: center;
   gap: 2px;
 }
-.dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  background: #479d7b;
-  border-radius: 100%;
-  margin-right: 5px;
-}
 .app {
   height: 100%;
   display: flex;
@@ -156,20 +148,6 @@ small,
   font-weight: 650;
   letter-spacing: -0.4px;
   flex-shrink: 0;
-}
-.brand small {
-  font-size: 10px;
-  display: block;
-  letter-spacing: 1.5px;
-  font-weight: 400;
-  margin-top: 4px;
-}
-.brand-icon {
-  background: var(--accent);
-  color: var(--bg);
-  border-radius: 11px;
-  padding: 10px;
-  display: flex;
 }
 .global-search {
   display: flex;
@@ -328,11 +306,6 @@ small,
   padding: 4px 7px;
   color: var(--muted);
 }
-.local-note {
-  margin: 40px 9px 0;
-  font-size: 10px;
-  color: var(--muted);
-}
 .resizer {
   width: 5px;
   flex-shrink: 0;
@@ -358,17 +331,10 @@ small,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 24px 20px 16px;
-}
-.eyebrow {
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 1.8px;
-  color: var(--muted);
-  margin-bottom: 10px;
+  padding: 12px 14px;
 }
 .list-heading h1 {
-  font-size: 20px;
+  font-size: 15px;
   line-height: 1.3;
   margin: 0;
   letter-spacing: -0.7px;
@@ -386,40 +352,6 @@ small,
 .list-heading .inline button {
   padding: 5px;
 }
-.filters {
-  display: flex;
-  gap: 5px;
-  padding: 0 17px 15px;
-  border-bottom: 1px solid var(--line);
-}
-.filters select {
-  width: 33.333%;
-  font-size: 10px;
-  padding: 6px 2px;
-  background: transparent;
-}
-.selection-bar {
-  display: flex;
-  align-items: center;
-  padding: 7px 18px;
-  gap: 6px;
-  min-height: 39px;
-  font-size: 10px;
-  color: var(--muted);
-}
-.selection-bar label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: 1;
-}
-.selection-bar small {
-  font-size: 9px;
-}
-.selection-bar button {
-  font-size: 10px;
-  padding: 3px;
-}
 .document-scroll {
   flex: 1;
   min-height: 0;
@@ -430,8 +362,8 @@ small,
   border: 1px solid var(--line);
   background: var(--bg);
   border-radius: 8px;
-  margin: 0 0 9px;
-  padding: 13px 14px 10px;
+  margin: 0 0 6px;
+  padding: 8px 11px;
   cursor: pointer;
   position: relative;
 }
@@ -446,33 +378,13 @@ small,
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
-}
-.card-top input {
-  margin: 0 1px 0 0;
+  margin-bottom: 4px;
 }
 .source-badge {
   font-size: 9px;
   letter-spacing: 0.4px;
   color: var(--accent);
   font-weight: 600;
-}
-.status {
-  display: inline-block;
-  border-radius: 4px;
-  padding: 2px 5px;
-  font-size: 9px;
-  background: var(--surface);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.status.pending {
-  background: #efad3420;
-  color: #ba8e45;
-}
-.status.included {
-  background: var(--tint);
-  color: var(--accent);
 }
 .favorite {
   margin-left: auto;
@@ -485,51 +397,24 @@ small,
 .doc-card h2 {
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.8;
-  margin: 0 0 4px;
+  line-height: 1.5;
+  margin: 0 0 3px;
   overflow-wrap: anywhere;
 }
 .filename {
   font-size: 10px;
   color: var(--muted);
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.card-tags {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  min-height: 7px;
-}
-.card-tags span {
-  font-size: 9px;
-  color: var(--muted);
-  background: var(--surface);
-  border-radius: 3px;
-  padding: 2px 5px;
-}
-.card-tags small {
-  font-size: 9px;
-  padding: 2px;
 }
 .card-bottom {
   display: flex;
   justify-content: space-between;
   font-size: 9px;
   color: var(--muted);
-  border-top: 1px solid var(--line);
-  margin-top: 10px;
-  padding-top: 8px;
-}
-.snippet {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.7;
-  word-break: break-word;
-  max-height: 58px;
-  overflow: hidden;
+  margin-top: 3px;
 }
 .pagination {
   display: flex;
@@ -576,22 +461,6 @@ small,
   padding: 5px 7px;
   font-size: 11px;
 }
-.document-actions {
-  display: flex;
-  gap: 2px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
-  overflow-x: auto;
-}
-.document-actions button {
-  font-size: 10px;
-  padding: 6px;
-}
-.document-actions button.included {
-  color: var(--accent);
-  background: var(--tint);
-}
 .reading-body {
   display: flex;
   flex: 1;
@@ -628,14 +497,6 @@ small,
   letter-spacing: -0.6px;
   margin: 14px 0;
 }
-.document-meta {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  font-size: 10px;
-  color: var(--muted);
-  flex-wrap: wrap;
-}
 .reader-tags {
   display: flex;
   gap: 7px;
@@ -651,47 +512,6 @@ small,
   background: var(--tint);
   padding: 3px 7px;
   border-radius: 4px;
-}
-.end-note {
-  text-align: center;
-  color: var(--muted);
-  font-size: 10px;
-  padding: 30px 0 45px;
-}
-.reading-footer {
-  height: 32px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-  color: var(--muted);
-  font-size: 9px;
-  flex-shrink: 0;
-  gap: 15px;
-}
-.reading-footer > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.reading-footer > span:last-child {
-  white-space: nowrap;
-}
-.progress-track {
-  display: inline-block;
-  background: var(--line);
-  height: 3px;
-  width: 60px;
-  vertical-align: middle;
-  margin-left: 7px;
-  border-radius: 2px;
-  overflow: hidden;
-}
-.progress-track > span {
-  display: block;
-  background: var(--accent);
-  height: 100%;
 }
 .outline {
   width: 180px;
@@ -739,45 +559,10 @@ small,
   font-weight: 550;
   line-height: 1.6;
 }
-.welcome > p:not(.eyebrow) {
+.welcome > p {
   font-size: 12px;
   line-height: 2;
   color: var(--muted);
-}
-.welcome-stats {
-  display: flex;
-  gap: 38px;
-  margin: 25px 0 35px;
-}
-.welcome-stats div {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.welcome-stats b {
-  font-size: 25px;
-  font-weight: 500;
-  color: var(--accent);
-}
-.welcome-stats span {
-  font-size: 10px;
-  color: var(--muted);
-}
-.statusbar {
-  height: 30px;
-  flex-shrink: 0;
-  background: var(--sidebar);
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  padding: 0 18px;
-  color: var(--muted);
-  font-size: 9px;
-  white-space: nowrap;
-}
-.statusbar button {
-  padding: 2px;
 }
 .empty {
   display: flex;
@@ -793,7 +578,7 @@ small,
   font-size: 10px;
   white-space: nowrap;
   border-collapse: collapse;
-  min-width: 720px;
+  min-width: 440px;
   width: 100%;
 }
 .doc-table td,
@@ -990,7 +775,7 @@ mark {
 }
 .toast {
   position: fixed;
-  bottom: 45px;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   padding: 13px 22px;
@@ -1084,14 +869,6 @@ mark {
   font-size: 11px;
   overflow-wrap: anywhere;
 }
-.scan-warning {
-  position: fixed;
-  right: 10px;
-  bottom: 35px;
-  background: #e5bd6a;
-  color: #3e3623;
-  font-size: 10px;
-}
 .spin {
   animation: spin 1s linear infinite;
 }
@@ -1125,14 +902,8 @@ mark {
   .brand {
     font-size: 14px;
   }
-  .statusbar {
-    gap: 12px;
-  }
   .reader-scroll {
     padding: 25px 22px 0;
-  }
-  .document-actions span {
-    display: none;
   }
 }
 @media (max-width: 750px) {
@@ -1158,7 +929,55 @@ mark {
   .settings-grid {
     grid-template-columns: 1fr;
   }
-  .statusbar span:nth-of-type(n + 5) {
-    display: none;
-  }
+}
+
+.collection-check {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.list-heading {
+  gap: 8px;
+}
+.list-heading > div:first-child {
+  min-width: 0;
+}
+.list-heading h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-heading .inline {
+  gap: 2px;
+  flex-shrink: 0;
+}
+.list-heading select {
+  width: 80px;
+  font-size: 10px;
+  padding: 4px 2px;
+}
+.doc-card h2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.runtime-info {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.missing-file {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.missing-file small {
+  color: var(--muted);
+}
+.missing-file button {
+  justify-self: start;
 }

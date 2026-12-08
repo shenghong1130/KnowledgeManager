@@ -554,9 +554,6 @@
   padding: 4px 8px;
   opacity: 0.8;
 }
-.is-fullscreen .statusbar {
-  display: none;
-}
 .is-fullscreen .reader-scroll {
   padding-top: 48px;
 }

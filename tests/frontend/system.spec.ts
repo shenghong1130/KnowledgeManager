@@ -1,4 +1,6 @@
 import {test,expect} from '../../app/frontend/node_modules/@playwright/test/index.mjs';
+import {readFile,writeFile,unlink} from 'node:fs/promises';
+import {join,dirname} from 'node:path';
 
 test('真实页面：渲染、搜索、管理、布局、编辑、备份与安全',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('km-auto-hide','false'));
@@ -20,19 +22,19 @@ test('真实页面：渲染、搜索、管理、布局、编辑、备份与安�
  await page.mouse.move(box!.x+2,box!.y+100);await page.mouse.down();await page.mouse.move(box!.x+52,box!.y+100);await page.mouse.up();
  expect(await page.locator('.sidebar').evaluate(e=>e.getBoundingClientRect().width)).toBeGreaterThan(before+30);
  await reader.evaluate(e=>e.scrollTop=e.scrollHeight);
- await expect(reader.locator('.end-note')).toBeInViewport();
+ await expect(reader.locator('.markdown-body > :last-child')).toBeInViewport();
  expect(await page.evaluate(()=>document.documentElement.scrollHeight===window.innerHeight)).toBeTruthy();
  await page.waitForTimeout(1200);
  await page.reload();await page.getByRole('article',{name:'知识管理验收文档',exact:true}).click();
- await expect(reader.locator('.end-note')).toBeInViewport();
+ await expect(reader.locator('.markdown-body > :last-child')).toBeInViewport();
  await page.getByRole('button',{name:'收录',exact:true}).click();
  await expect(page.getByRole('button',{name:'取消收录',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'忽略',exact:true}).click();
- await expect(page.getByRole('button',{name:'恢复',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'恢复',exact:true}).click();
+ await page.getByRole('button',{name:'取消收录',exact:true}).click();
+ await expect(page.getByRole('button',{name:'收录',exact:true})).toBeVisible();
  await page.getByLabel('全局搜索').fill('中文知识');
  await expect(page.locator('.doc-card')).toHaveCount(1);
- await expect(page.locator('mark').first()).toHaveText('中文知识');
+ await page.getByLabel('全局搜索').fill('知识管理');
+ await expect(page.locator('mark').first()).toHaveText('知识管理');
  await page.getByLabel('全局搜索').fill('AXI');await expect(page.locator('.doc-card')).toHaveCount(1);
  await page.getByLabel('全局搜索').fill('');await expect(page.locator('.doc-card')).toHaveCount(3);
  await page.getByTitle('编辑 Markdown').click();
@@ -53,11 +55,11 @@ test('真实页面：渲染、搜索、管理、布局、编辑、备份与安�
  expect(errors).toEqual([]);
 });
 
-test('管理界面：创建分类标签、批量关联、筛选、右键与本地跳转',async({page,context})=>{
+test('管理界面：单篇收录、分类标签导航、精简布局、右键与本地跳转',async({page,context})=>{
  await page.addInitScript(()=>localStorage.setItem('km-auto-hide','false'));
  await context.grantPermissions(['clipboard-read','clipboard-write']);
  const indexed=await (await context.request.get('/api/documents?q=FPGA')).json();
- await context.request.put('/api/reading/'+indexed.items[0].id,{data:{progress:1,seconds:0}});
+ await context.request.put('/api/reading/'+indexed.items[0].id,{data:{position:1,opened:true}});
  await page.goto('/');
  await page.getByTitle('管理分类与标签',{exact:true}).click();
  let modal=page.getByRole('dialog');
@@ -69,22 +71,33 @@ test('管理界面：创建分类标签、批量关联、筛选、右键与本�
  await modal.getByRole('button',{name:'添加',exact:true}).click();
  await expect(modal.locator('.taxonomy-list')).toContainText('测试UI标签');
  await modal.getByLabel('关闭',{exact:true}).click();
- await page.getByLabel('全选当前页').check();
- await page.getByTitle('批量分类与标签').click();
+ await page.getByRole('article',{name:'知识管理验收文档',exact:true}).click();
+ await page.getByTitle('分类与标签',{exact:true}).click();
  modal=page.getByRole('dialog');
- await modal.locator('h3 input').nth(0).check();
- await modal.locator('h3 input').nth(1).check();
  await modal.getByLabel('浏览器分类',{exact:true}).check();
  await modal.getByLabel('测试UI标签',{exact:true}).check();
  await modal.getByRole('button',{name:'保存管理信息'}).click();
- await expect(page.locator('.doc-card .card-tags').filter({hasText:'测试UI标签'})).toHaveCount(3);
+ await expect(page.locator('.reader-tags')).toContainText('测试UI标签');
  await page.getByRole('button',{name:'收录',exact:true}).click();
- await expect(page.locator('.doc-card .status.included')).toHaveCount(3);
- await page.getByLabel('标签筛选',{exact:true}).selectOption({label:'测试UI标签'});
- await expect(page.locator('.doc-card')).toHaveCount(3);
+ await expect(page.locator('.doc-card .collection-check')).toHaveCount(1);
+ await page.locator('.doc-card').filter({hasText:'知识管理验收文档'}).getByTitle('收藏文档').click();
+ await page.locator('.nav-item').filter({hasText:'我的收藏'}).click();
+ await expect(page.locator('.doc-card')).toHaveCount(1);
+ await page.locator('.nav-item').filter({hasText:'已收录'}).click();
+ await expect(page.locator('.doc-card')).toHaveCount(1);
+ await page.locator('.tag-cloud').getByRole('button',{name:'#测试UI标签',exact:true}).click();
+ await expect(page.locator('.doc-card')).toHaveCount(1);
+ await page.locator('.tree-row').filter({hasText:'浏览器分类'}).click();
+ await expect(page.locator('.doc-card')).toHaveCount(1);
+ await expect(page.locator('.nav-item')).toHaveText(['所有文件3','已收录1','我的收藏','最近阅读']);
+ await expect(page.locator('.filters,.selection-bar,.statusbar,.reading-footer,.progress-track,.end-note')).toHaveCount(0);
+ await expect(page.locator('.document-pane input[type="checkbox"]')).toHaveCount(0);
+ await expect(page.locator('.doc-card')).not.toContainText(/尚未阅读|已读|待筛选|已忽略/);
+ expect(await page.locator('.doc-card').first().evaluate(e=>e.getBoundingClientRect().height)).toBeLessThan(135);
+ expect(await page.locator('.sidebar,.document-pane,.reader-pane').evaluateAll(nodes=>nodes.every(e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2))).toBeTruthy();
  await page.getByRole('article',{name:'知识管理验收文档',exact:true}).click({button:'right'});
- await page.locator('.context-menu').getByRole('button',{name:'恢复待筛选'}).click();
- await expect(page.locator('.doc-card .status.pending')).toHaveCount(1);
+ await page.locator('.context-menu').getByRole('button',{name:'取消收录'}).click();
+ await expect(page.locator('.doc-card .collection-check')).toHaveCount(0);
  await page.getByRole('article',{name:'知识管理验收文档',exact:true}).click();
  await page.getByTitle('更多文档操作').click();await page.getByTitle('复制原始路径').click();
  expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('中文 测试.md');
@@ -96,4 +109,37 @@ test('管理界面：创建分类标签、批量关联、筛选、右键与本�
  await expect(page.locator('.outline')).toContainText('表格、任务和公式');
  await reader.getByRole('link',{name:'跨项目跳转',exact:true}).click();
  await expect(page.locator('.document-header h1')).toHaveText('另一篇跨项目文档');
+});
+
+test('设置集中显示监听、扫描、丢失文件并安全重新关联',async({page,request})=>{
+ const list=await (await request.get('/api/documents?q=TypeScript')).json();
+ const original=await (await request.get('/api/documents/'+list.items[0].id)).json();
+ const health=await (await request.get('/api/health')).json();
+ expect(health.instance).toContain('km-ui-');expect(original.absolute_path).toContain('km-ui-');
+ const path=original.absolute_path, target=join(dirname(path),'重新关联 测试.md');
+ const bytes=await readFile(path);
+ try {
+   await request.patch('/api/documents/'+original.id,{data:{status:'included',favorite:true}});
+   await unlink(path);await request.post('/api/scan');
+   await writeFile(target,'# 设置重新关联测试\n不同的内容');await request.post('/api/scan');
+   await page.goto('/');await expect(page.locator('.nav-item')).toHaveCount(4);
+   await page.getByTitle('系统设置').click();
+   const modal=page.getByRole('dialog');
+   await expect(modal.locator('.runtime-info')).toContainText('自动监听：运行中');
+   await expect(modal.locator('.runtime-info')).toContainText('最近扫描：');
+   await expect(modal.locator('.missing-file')).toHaveCount(1);
+   const dialogs:string[]=[];
+   page.on('dialog',async d=>{dialogs.push(d.type());await d.accept(d.type()==='prompt'?target:undefined)});
+   await modal.getByRole('button',{name:'手动重新关联'}).click();
+   await expect(modal.locator('.missing-file')).toHaveCount(0);
+   expect(dialogs).toEqual(['prompt','confirm']);
+   const doc=await (await request.get('/api/documents/'+original.id)).json();
+   expect(doc.path).toContain('重新关联 测试.md');expect(doc.status).toBe('included');expect(doc.favorite).toBe(1);
+   expect((await (await request.get('/api/stats')).json()).total).toBe(3);
+ } finally {
+   await writeFile(path,bytes);await request.post('/api/scan');
+   await request.post(`/api/documents/${original.id}/relink`,{data:{path,confirm:true}});
+   await request.patch('/api/documents/'+original.id,{data:{status:original.status,favorite:!!original.favorite}});
+   await unlink(target).catch(()=>{});await request.post('/api/scan');
+ }
 });

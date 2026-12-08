@@ -21,7 +21,6 @@ from .services import Library, decode, digest
 PROJECT=Path(__file__).resolve().parents[2]
 
 class Patch(BaseModel):
-    ids: list[int]=Field(min_length=1,max_length=5000)
     status: str | None=None
     favorite: bool | None=None
     type_id: int | None=None
@@ -39,8 +38,8 @@ class Edit(BaseModel):
     expected_hash: str
 
 class Reading(BaseModel):
-    progress: float=Field(ge=0,le=1)
-    seconds: int=Field(default=0,ge=0,le=300)
+    position: float=Field(ge=0,le=1)
+    opened: bool=False
 
 def create_app(config_path=None, data_dir=None, watch=True):
     config_path=Path(config_path or os.environ.get('KM_CONFIG',PROJECT/'config/settings.yaml'))
@@ -99,7 +98,7 @@ def create_app(config_path=None, data_dir=None, watch=True):
     @app.get('/api/stats')
     def stats():
         with database.connect() as db:
-            counts={r['status']:r['n'] for r in db.execute('SELECT status,count(*) n FROM documents GROUP BY status')}
+            counts={'included':db.execute("SELECT count(*) FROM documents WHERE status='included'").fetchone()[0], 'missing':db.execute('SELECT count(*) FROM documents WHERE missing=1').fetchone()[0]}
             sources={r['source']:r['n'] for r in db.execute('SELECT source,count(*) n FROM documents WHERE missing=0 GROUP BY source')}
             last=db.execute('SELECT value FROM metadata WHERE key="last_scan"').fetchone()
             return {'total':db.execute('SELECT count(*) FROM documents').fetchone()[0],**counts,'sources':sources,'last_scan':float(last[0]) if last else None,'errors':lib.errors,'watch_errors':lib.watch_errors,'watch_running':bool(lib.observer and lib.observer.is_alive())}
@@ -141,10 +140,7 @@ def create_app(config_path=None, data_dir=None, watch=True):
             result=[]
             for row in rows:
                 d=lib.record(db,row)
-                content=d.pop('content') or ''
-                idx=next((content.casefold().find(t) for t in terms if t in content.casefold()),0)
-                start=max(idx-55,0)
-                d['snippet']=content[start:start+200]
+                d.pop('content', None)
                 result.append(d)
             return {'items':result,'total':total}
 
@@ -152,20 +148,21 @@ def create_app(config_path=None, data_dir=None, watch=True):
     def detail(doc_id:int):
         return lib.get(doc_id,True)
 
-    @app.patch('/api/documents')
-    def patch(body:Patch):
-        if body.status is not None and body.status not in ('pending','included','ignored'):
+    @app.patch('/api/documents/{doc_id}')
+    def patch(doc_id:int,body:Patch):
+        if body.status is not None and body.status not in ('uncollected','included'):
             raise HTTPException(422,'无效收录状态')
         with lib.lock,database.connect() as db:
-            for doc_id in set(body.ids):
-                for col,value in [('status',body.status),('favorite',body.favorite),('type_id',body.type_id)]:
-                    if value is not None:
-                        db.execute(f'UPDATE documents SET {col}=? WHERE id=?',(value,doc_id))
-                if body.clear_type: db.execute('UPDATE documents SET type_id=NULL WHERE id=?',(doc_id,))
-                for values,table,col in [(body.category_ids,'document_categories','category_id'),(body.tag_ids,'document_tags','tag_id')]:
-                    if values is not None:
-                        db.execute(f'DELETE FROM {table} WHERE document_id=?',(doc_id,))
-                        db.executemany(f'INSERT INTO {table}(document_id,{col}) VALUES(?,?)',[(doc_id,v) for v in set(values)])
+            if not db.execute('SELECT 1 FROM documents WHERE id=?',(doc_id,)).fetchone():
+                raise HTTPException(404,'文档不存在')
+            for col,value in [('status',body.status),('favorite',body.favorite),('type_id',body.type_id)]:
+                if value is not None:
+                    db.execute(f'UPDATE documents SET {col}=? WHERE id=?',(value,doc_id))
+            if body.clear_type: db.execute('UPDATE documents SET type_id=NULL WHERE id=?',(doc_id,))
+            for values,table,col in [(body.category_ids,'document_categories','category_id'),(body.tag_ids,'document_tags','tag_id')]:
+                if values is not None:
+                    db.execute(f'DELETE FROM {table} WHERE document_id=?',(doc_id,))
+                    db.executemany(f'INSERT INTO {table}(document_id,{col}) VALUES(?,?)',[(doc_id,v) for v in set(values)])
         return {'ok':True}
 
     @app.get('/api/taxonomy')
@@ -335,7 +332,11 @@ def create_app(config_path=None, data_dir=None, watch=True):
     @app.put('/api/reading/{doc_id}')
     def reading(doc_id:int,body:Reading):
         with database.connect() as db:
-            db.execute('UPDATE documents SET last_read=?,progress=?,read_seconds=read_seconds+? WHERE id=?',(time.time(),body.progress,body.seconds,doc_id))
+            if not db.execute('SELECT 1 FROM documents WHERE id=?',(doc_id,)).fetchone():
+                raise HTTPException(404,'文档不存在')
+            db.execute('UPDATE documents SET progress=? WHERE id=?',(body.position,doc_id))
+            if body.opened:
+                db.execute('UPDATE documents SET last_read=? WHERE id=?',(time.time(),doc_id))
         return {'ok':True}
 
     @app.delete('/api/reading')
@@ -403,6 +404,7 @@ def create_app(config_path=None, data_dir=None, watch=True):
                 try: src.backup(dst)
                 finally: dst.close()
             finally: src.close()
+            database.migrate_collection()
         lib.scan()
         return {'ok':True}
 
@@ -412,7 +414,7 @@ def create_app(config_path=None, data_dir=None, watch=True):
             docs=[]
             for r in db.execute('SELECT * FROM documents'):
                 d=lib.record(db,r)
-                docs.append({k:d[k] for k in ('path','status','favorite','type_name','categories','tags','last_read','progress','read_seconds')})
+                docs.append({k:d[k] for k in ('path','status','favorite','type_name','categories','tags','last_read','position')})
             return {'version':1,**taxonomy(),'documents':docs}
 
     @app.post('/api/management/import')
@@ -451,9 +453,11 @@ def create_app(config_path=None, data_dir=None, watch=True):
                 for item in payload['documents']:
                     row=db.execute('SELECT id FROM documents WHERE path=?',(item.get('path'),)).fetchone()
                     if not row: continue
-                    if item.get('status') not in ('pending','included','ignored'): raise HTTPException(422,'导入状态无效')
+                    status=item.get('status')
+                    if status in ('pending','ignored'): status='uncollected'
+                    if status not in ('uncollected','included'): raise HTTPException(422,'导入状态无效')
                     type_row=db.execute('SELECT id FROM types WHERE name=?',(item.get('type_name'),)).fetchone()
-                    db.execute('UPDATE documents SET status=?,favorite=?,type_id=? WHERE id=?',(item['status'],bool(item.get('favorite')),type_row[0] if type_row else None,row[0]))
+                    db.execute('UPDATE documents SET status=?,favorite=?,type_id=? WHERE id=?',(status,bool(item.get('favorite')),type_row[0] if type_row else None,row[0]))
                     for kind,table,col in [('categories','document_categories','category_id'),('tags','document_tags','tag_id')]:
                         db.execute(f'DELETE FROM {table} WHERE document_id=?',(row[0],))
                         for entry in item.get(kind,[]):
