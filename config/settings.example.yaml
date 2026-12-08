@@ -1,0 +1,15 @@
+# Copy to settings.yaml; local overrides are never committed.
+# Relative root paths are resolved from the KnowledgeManager project directory.
+root_dir: ..
+scan:
+  sources:
+    Intern: Intern
+    FYP: FYP
+    program: program
+  enabled: [Intern, FYP, program]
+  exclude_dirs: [.git, .github, node_modules, .venv, venv, __pycache__, build, dist, .cache, .pytest_cache]
+  exclude_patterns: []
+  watch_enabled: true
+server:
+  host: 127.0.0.1
+  port: 8502
