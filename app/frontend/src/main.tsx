@@ -1,3 +1,4 @@
+import { KnowledgeCategories, SourceTree } from "./SidebarTree";
 import { ReaderToolbar } from "./ReaderToolbar";
 import { useReadingChrome } from "./useReadingChrome";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -16,7 +17,6 @@ import {
   Clock,
   PanelLeftClose,
   PanelRightClose,
-  Plus,
   Tags,
   List,
   Table2,
@@ -27,7 +27,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { Metadata, Modal, Settings, TaxonomyManager } from "./Dialogs";
-import { Doc, Item, Taxonomy } from "./types";
+import { Doc, Taxonomy } from "./types";
 import "./styles.css";
 import "./reading.css";
 
@@ -62,109 +62,6 @@ function Highlight({ text, q }: { text: string; q: string }) {
     </>
   );
 }
-function CategoryTree({
-  items,
-  parent = null,
-  onSelect,
-  selected,
-}: {
-  items: Item[];
-  parent?: number | null;
-  onSelect: (x: Item) => void;
-  selected: number;
-}) {
-  return (
-    <>
-      {items
-        .filter((x) => (x.parent_id || null) === parent)
-        .map((x) => (
-          <div key={x.id}>
-            <button
-              className={"tree-row " + (selected === x.id ? "active" : "")}
-              onClick={() => onSelect(x)}
-            >
-              <Folder size={15} />
-              <span>{x.name}</span>
-              <small>{x.count || 0}</small>
-            </button>
-            {items.some((c) => c.parent_id === x.id) && (
-              <details className="nested" open>
-                <summary>子分类</summary>
-                <CategoryTree
-                  items={items}
-                  parent={x.id}
-                  selected={selected}
-                  onSelect={onSelect}
-                />
-              </details>
-            )}
-          </div>
-        ))}
-    </>
-  );
-}
-type TreeNode = {
-  children: Record<string, TreeNode>;
-  id?: number;
-  path: string;
-};
-function SourceTree({
-  rows,
-  onFolder,
-  onOpen,
-}: {
-  rows: any[];
-  onFolder: (s: string, p: string) => void;
-  onOpen: (id: number) => void;
-}) {
-  const roots: Record<string, TreeNode> = {};
-  for (const name of ["Intern", "FYP", "program"])
-    roots[name] = { children: {}, path: "" };
-  for (const r of rows) {
-    const parts = r.path.split("/");
-    let node = roots[r.source];
-    if (!node) continue;
-    node.path = parts[0];
-    for (let i = 1; i < parts.length; i++) {
-      node.children[parts[i]] ??= {
-        children: {},
-        path: parts.slice(0, i + 1).join("/"),
-      };
-      node = node.children[parts[i]];
-    }
-    node.id = r.id;
-  }
-  const render = (node: TreeNode, name: string, source: string) =>
-    node.id ? (
-      <button
-        className="tree-file"
-        key={node.path}
-        title={name}
-        onClick={() => onOpen(node.id!)}
-      >
-        {name}
-      </button>
-    ) : (
-      <details key={node.path || name}>
-        <summary>
-          <Folder size={14} />
-          <span
-            onClick={(e) => {
-              e.preventDefault();
-              onFolder(source, node.path);
-            }}
-          >
-            {name}
-          </span>
-        </summary>
-        <div className="nested">
-          {Object.entries(node.children).map(([n, c]) => render(c, n, source))}
-        </div>
-      </details>
-    );
-  return <>{Object.entries(roots).map(([n, c]) => render(c, n, n))}</>;
-}
-
 function App() {
   const [tax, setTax] = useState<Taxonomy>(blankTax),
     [stats, setStats] = useState<any>({}),
@@ -620,17 +517,9 @@ function App() {
                   </button>
                 ))}
               </nav>
-              <div className="side-heading">
-                知识分类{" "}
-                <button
-                  title="管理分类与标签"
-                  onClick={() => setModal("taxonomy")}
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-              <CategoryTree
+              <KnowledgeCategories
                 items={tax.categories}
+                onManage={() => setModal("taxonomy")}
                 selected={category}
                 onSelect={(x) => {
                   nav("all", x.name);
@@ -643,6 +532,9 @@ function App() {
               <div className="source-tree">
                 <SourceTree
                   rows={tree}
+                  source={source}
+                  folder={folder}
+                  documentId={doc?.id}
                   onFolder={(s, p) => {
                     nav("all", s + " / " + p.split("/").slice(1).join("/"));
                     setSource(s);

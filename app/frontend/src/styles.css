@@ -242,57 +242,6 @@ small,
   padding: 1px 5px;
   color: var(--accent);
 }
-.tree-row {
-  display: flex;
-  width: 100%;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 8px 9px;
-  font-size: 11px;
-  white-space: normal;
-  text-align: left;
-}
-.tree-row svg {
-  flex-shrink: 0;
-  color: #91a89f;
-}
-.tree-row span {
-  flex: 1;
-}
-.tree-row small {
-  font-size: 10px;
-}
-.nested {
-  padding-left: 12px;
-  border-left: 1px solid var(--line);
-  margin-left: 8px;
-}
-.source-tree details {
-  font-size: 11px;
-}
-.source-tree summary,
-.nested summary {
-  cursor: pointer;
-  padding: 7px 3px;
-  color: var(--muted);
-}
-.source-tree summary span {
-  margin-left: 5px;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-.source-tree summary svg {
-  vertical-align: middle;
-}
-.tree-file {
-  display: block;
-  width: 100%;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 10px;
-  padding: 6px;
-}
 .tag-cloud {
   display: flex;
   flex-wrap: wrap;
